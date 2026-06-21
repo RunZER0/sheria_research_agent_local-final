@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sheria Legal Research Agent</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #0d0d0d;
+            --surface: #161616;
+            --border: #222222;
+            --border-focus: #3a3a3c;
+            --text-main: #f3f4f6;
+            --text-muted: #8e8e93;
+            --brand: #2f80ed;
+            --success: #34c759;
+            --warning: #ff9500;
+            --error: #ff3b30;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        header {
+            padding: 18px 40px;
+            border-bottom: 1px solid var(--border);
+            font-weight: 500;
+            font-size: 1.05rem;
+            letter-spacing: -0.3px;
+            background: var(--bg-color);
+        }
+
+        #chat-container {
+            flex-grow: 1;
+            overflow-y: auto;
+            padding: 40px;
+            display: flex;
+            flex-direction: column;
+            gap: 36px;
+            max-width: 840px;
+            margin: 0 auto;
+            width: 100%;
+        }
+
+        .message-block {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            animation: fadeIn 0.25s ease-out;
+        }
+
+        .user-message {
+            align-self: flex-end;
+            background: var(--surface);
+            padding: 14px 20px;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            max-width: 75%;
+            font-size: 0.95rem;
+        }
+
+        .agent-message {
+            align-self: flex-start;
+            width: 100%;
+        }
+
+        /* Continuous Vertical Pipeline */
+        .workspace-wrapper {
+            border-left: 2px solid var(--border);
+            margin-left: 6px;
+            padding-left: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            transition: max-height 0.4s ease, opacity 0.3s;
+        }
+
+        .workspace-wrapper.run-collapsed {
+            max-height: 0;
+            opacity: 0;
+            overflow: hidden;
+            margin: 0;
+            padding: 0;
+            border: none;
+        }
+
+        /* Clickable Macro Step Accordion */
+        .macro-node {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .macro-node::before {
+            content: '';
+            position: absolute;
+            left: -29px;
+            top: 8px;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #3a3a3c;
+            border: 2px solid var(--bg-color);
+            transition: all 0.25s ease;
+        }
+
+        .macro-node.active::before {
+            background: var(--brand);
+            box-shadow: 0 0 8px var(--brand);
+        }
+
+        .macro-summary {
+            font-size: 0.92rem;
+            font-weight: 400;
+            color: var(--text-main);
+            line-height: 1.5;
+            transition: color 0.2s;
+        }
+
+        .macro-node:hover .macro-summary {
+            color: var(--brand);
+        }
+
+        /* Granular Substep Area */
+        .sub-container {
+            margin-top: 6px;
+            padding-left: 14px;
+            border-left: 1px dashed var(--border);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            overflow: hidden;
+            transition: max-height 0.3s cubic-bezier(0.25, 1, 0.5, 1);
+            max-height: 1000px; /* Fully expanded default state */
+        }
+
+        .sub-container.collapsed {
+            max-height: 0 !important;
+            margin: 0;
+            padding: 0;
+            border: none;
+        }
+
+        .sub-step {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            line-height: 1.4;
+            animation: fadeIn 0.2s ease-out;
+        }
+
+        /* Master Workspace Toggle */
+        .master-toggle {
+            display: none;
+            align-self: flex-start;
+            background: transparent;
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-family: inherit;
+            margin-bottom: 12px;
+        }
+
+        .master-toggle:hover {
+            color: var(--text-main);
+            border-color: var(--border-focus);
+            background: var(--surface);
+        }
+
+        /* Final Rich Answer Canvas */
+        .answer-container {
+            position: relative;
+            width: 100%;
+        }
+
+        .final-answer {
+            font-size: 0.98rem;
+            color: var(--text-main);
+            line-height: 1.75;
+        }
+
+        .final-answer p { margin-bottom: 14px; }
+        .final-answer ul, .final-answer ol { margin-left: 20px; margin-bottom: 14px; }
+        .final-answer li { margin-bottom: 6px; }
+        .final-answer strong { font-weight: 600; color: #fff; }
+
+        /* Citation Pill Clusters */
+        .citation-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            background: #2a2a2b;
+            border: 1px solid #3c3c3c;
+            color: #d1d5db;
+            padding: 2px 8px;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 500;
+            margin: 0 4px;
+            vertical-align: middle;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            line-height: 1.2;
+            text-decoration: none;
+        }
+
+        .citation-pill:hover {
+            background: #3c3c3c;
+            color: #ffffff;
+            border-color: #555555;
+        }
+
+        .citation-pill svg { width: 11px; height: 11px; stroke: #9ca3af; }
+        .citation-plus { color: #9ca3af; font-size: 0.7rem; font-weight: 600; padding-left: 2px; }
+
+        /* Sleek Copy Bar Controls */
+        .copy-action-bar {
+            display: flex;
+            justify-content: flex-start;
+            margin-top: 16px;
+            opacity: 0;
+            transition: opacity 0.3s;
+        }
+
+        .answer-container:hover .copy-action-bar,
+        .copy-action-bar.visible {
+            opacity: 1;
+        }
+
+        .copy-btn {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            color: var(--text-muted);
+            padding: 6px 14px;
+            border-radius: 6px;
+            font-size: 0.78rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.2s;
+        }
+
+        .copy-btn:hover {
+            color: var(--text-main);
+            border-color: var(--border-focus);
+        }
+
+        /* Input Controls Bar */
+        .input-frame {
+            padding: 30px 40px;
+            border-top: 1px solid var(--border);
+            background: var(--bg-color);
+            display: flex;
+            justify-content: center;
+        }
+
+        .input-box {
+            display: flex;
+            max-width: 840px;
+            width: 100%;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            transition: border-color 0.2s;
+        }
+
+        .input-box:focus-within {
+            border-color: var(--border-focus);
+        }
+
+        textarea {
+            flex-grow: 1;
+            background: transparent;
+            border: none;
+            color: var(--text-main);
+            padding: 16px;
+            font-family: inherit;
+            font-size: 0.95rem;
+            resize: none;
+            outline: none;
+            height: 54px;
+        }
+
+        button.send-btn {
+            background: transparent;
+            color: var(--text-main);
+            border: none;
+            padding: 0 24px;
+            font-weight: 500;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: color 0.2s;
+        }
+
+        button.send-btn:hover { color: var(--brand); }
+        button.send-btn:disabled { color: var(--border); cursor: not-allowed; }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body>
+
+    <header>Sheria.</header>
+
+    <div id="chat-container">
+        <div class="message-block agent-message">
+            <div class="final-answer"><p>System online. Provide an engine request or query to begin research.</p></div>
+        </div>
+    </div>
+
+    <div class="input-frame">
+        <div class="input-box">
+            <textarea id="prompt-input" placeholder="Type your legal query..." onkeydown="if(event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); sendQuery(); }"></textarea>
+            <button id="send-btn" class="send-btn" onclick="sendQuery()">Execute</button>
+        </div>
+    </div>
+
+    <script>
+        const sessionId = "sess_" + Math.random().toString(36).substring(2, 9);
+        const chatContainer = document.getElementById('chat-container');
+        const inputField = document.getElementById('prompt-input');
+        const sendBtn = document.getElementById('send-btn');
+
+        // Main operational milestones that trigger narrative summary updates
+        const MACRO_STEPS = [
+            "run_started", "planning", "plan_ready", "searching", 
+            "reading_source", "answering", "verifying", "repairing", 
+            "answer_replaced", "verification_result", "followup_searching", "basis_assessed"
+        ];
+
+        function formatCitations(text) {
+            const citationClusterRegex = /(?:\[[A-Za-z0-9_]+\]\s*)+/g;
+            return text.replace(citationClusterRegex, (match) => {
+                const ids = [...match.matchAll(/\[([A-Za-z0-9_]+)\]/g)];
+                if (ids.length === 0) return match;
+                
+                let firstId = ids[0][1];
+                let displayTitle = firstId.includes('_S') ? firstId.split('_S')[1] : firstId.replace('S', '');
+                
+                let pillHtml = `<span class="citation-pill" title="Sources: ${ids.map(i => i[1]).join(', ')}">`;
+                pillHtml += `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 10.5L21 3"></path><path d="M16 3h5v5"></path><path d="M21 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5"></path></svg>`;
+                pillHtml += `Source ${displayTitle}`;
+                if (ids.length > 1) {
+                    pillHtml += `<span class="citation-plus">+${ids.length - 1}</span>`;
+                }
+                pillHtml += `</span>`;
+                return pillHtml;
+            });
+        }
+
+        async function sendQuery() {
+            const message = inputField.value.trim();
+            if (!message) return;
+
+            inputField.value = '';
+            inputField.disabled = true;
+            sendBtn.disabled = true;
+
+            const userBlock = document.createElement('div');
+            userBlock.className = 'message-block user-message';
+            userBlock.textContent = message;
+            chatContainer.appendChild(userBlock);
+
+            const agentBlock = document.createElement('div');
+            agentBlock.className = 'message-block agent-message';
+            
+            const masterToggle = document.createElement('button');
+            masterToggle.className = 'master-toggle';
+            masterToggle.innerHTML = 'Show Technical Workspace';
+            
+            const workspaceWrapper = document.createElement('div');
+            workspaceWrapper.className = 'workspace-wrapper';
+
+            const answerContainer = document.createElement('div');
+            answerContainer.className = 'answer-container';
+            const answerBox = document.createElement('div');
+            answerBox.className = 'final-answer';
+            
+            const copyBar = document.createElement('div');
+            copyBar.className = 'copy-action-bar';
+            const copyBtn = document.createElement('button');
+            copyBtn.className = 'copy-btn';
+            copyBtn.innerHTML = `
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                Copy Answer
+            `;
+            
+            let rawMarkdownText = "";
+            copyBtn.onclick = () => {
+                navigator.clipboard.writeText(rawMarkdownText || answerBox.innerText);
+                copyBtn.innerHTML = `
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                    <span style="color: var(--success)">Copied!</span>
+                `;
+                setTimeout(() => {
+                    copyBtn.innerHTML = `
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+                        Copy Answer
+                    `;
+                }, 1600);
+            };
+
+            copyBar.appendChild(copyBtn);
+            answerContainer.appendChild(answerBox);
+            answerContainer.appendChild(copyBar);
+
+            masterToggle.onclick = () => {
+                workspaceWrapper.classList.toggle('run-collapsed');
+                masterToggle.innerHTML = workspaceWrapper.classList.contains('run-collapsed') ? 'Show Technical Workspace' : 'Hide Technical Workspace';
+            };
+
+            agentBlock.appendChild(masterToggle);
+            agentBlock.appendChild(workspaceWrapper);
+            agentBlock.appendChild(answerContainer);
+            chatContainer.appendChild(agentBlock);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+
+            let currentActiveSubContainer = null;
+            let currentActiveMacroNode = null;
+
+            try {
+                const response = await fetch('/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        session_id: sessionId,
+                        message: message,
+                        kenya_legal_mode: true,
+                        strict_mode: true
+                    })
+                });
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    
+                    buffer += decoder.decode(value, { stream: true });
+                    let lines = buffer.split('\n\n');
+                    buffer = lines.pop();
+
+                    for (let line of lines) {
+                        if (line.startsWith('data: ')) {
+                            const data = JSON.parse(line.substring(6));
+                            
+                            if (data.type === "answer_token") {
+                                rawMarkdownText += data.payload.token;
+                                const formattedMarkdown = formatCitations(rawMarkdownText);
+                                answerBox.innerHTML = marked.parse(formattedMarkdown);
+                            } 
+                            else if (data.type === "run_finished") {
+                                if (currentActiveSubContainer) currentActiveSubContainer.classList.add('collapsed');
+                                if (currentActiveMacroNode) currentActiveMacroNode.classList.remove('active');
+                                workspaceWrapper.classList.add('run-collapsed');
+                                masterToggle.style.display = 'block';
+                                copyBar.classList.add('visible');
+                            }
+                            else if (MACRO_STEPS.includes(data.type)) {
+                                // Close out and collapse the previous block automatically
+                                if (currentActiveSubContainer) {
+                                    currentActiveSubContainer.classList.add('collapsed');
+                                }
+                                if (currentActiveMacroNode) {
+                                    currentActiveMacroNode.classList.remove('active');
+                                }
+
+                                // Create clean narrative anchor state header
+                                const macroNode = document.createElement('div');
+                                macroNode.className = 'macro-node active';
+                                currentActiveMacroNode = macroNode;
+
+                                let narrativeText = data.state_summary || data.summary;
+                                if (data.type === 'basis_assessed') {
+                                    narrativeText = `I have evaluated the evidence and assessed the basis strength as ${data.payload.basis_strength.replace('_', ' ').toUpperCase()}.`;
+                                }
+
+                                macroNode.innerHTML = `<span class="macro-summary">${narrativeText}</span>`;
+
+                                // Sub-container holds the nested, detailed operational steps
+                                const subContainer = document.createElement('div');
+                                subContainer.className = 'sub-container';
+                                macroNode.appendChild(subContainer);
+                                
+                                // Interactive toggle accordion logic: clicking a summary re-opens or collapses its sub-steps
+                                macroNode.addEventListener('click', (e) => {
+                                    if (e.target.closest('.sub-container')) return; // ignore sub-step clicks
+                                    subContainer.classList.toggle('collapsed');
+                                });
+
+                                workspaceWrapper.appendChild(macroNode);
+                                currentActiveSubContainer = subContainer;
+                            }
+                            else {
+                                // Populate nested container items
+                                if (currentActiveSubContainer) {
+                                    const subStep = document.createElement('div');
+                                    subStep.className = 'sub-step';
+                                    
+                                    let subText = data.summary || data.state_summary;
+                                    if (data.type === 'gap_opened') subText = `Opened investigative gap for: ${data.payload.description}`;
+                                    if (data.type === 'gap_filled') subText = `Successfully resolved investigative gap: ${data.payload.description || 'Verified'}`;
+                                    if (data.type === 'gap_unresolved') subText = `Investigative gap left unresolved: ${data.payload.description}`;
+                                    
+                                    subStep.textContent = `• ${subText}`;
+                                    currentActiveSubContainer.appendChild(subStep);
+                                }
+                            }
+                            chatContainer.scrollTop = chatContainer.scrollHeight;
+                        }
+                    }
+                }
+            } catch (err) {
+                answerBox.innerHTML += `<br><span style="color: var(--error);">Trace cut short due to communication fault.</span>`;
+            } finally {
+                inputField.disabled = false;
+                sendBtn.disabled = false;
+                inputField.focus();
+            }
+        }
+    </script>
+</body>
+</html>
